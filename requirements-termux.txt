@@ -27,7 +27,6 @@ covid>=2.4.0
 cowpy>=1.1.0
 dnspython>=2.0.0
 gitpython>=3.1.11
-gdshortener
 pyTelegramBotAPI
 google-api-python-client>=1.12.8
 google-auth-httplib2>=0.0.4
