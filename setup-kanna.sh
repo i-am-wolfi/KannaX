@@ -1,13 +1,10 @@
 #!/bin/bash
-# setup-kanna.sh — prepara o Kanna-X no Python 3.10+ reaproveitando as VARs do
-# CatUserbot (CAT_DIR) ou, na ausência dele, as variáveis de ambiente.
-# Faz: venv + deps (requirements-py314.txt) + shim youtube_dl + jq local
-#      + gera config.env preservando sessão/banco já existentes.
+# setup-kanna.sh — prepara o Kanna-X (venv + deps + shims), sem depender de outro bot.
+# Se config.env não existir, cria uma cópia de config.env.sample para você preencher.
 # Uso: ./setup-kanna.sh   (rode uma vez; depois use ./run-kanna.sh)
 
 set -u
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CAT_DIR="${CAT_DIR:-$HOME/catuserbot}"
 VENV="$DIR/.venv"
 PY="$VENV/bin/python"
 ENV_FILE="$DIR/config.env"
@@ -16,7 +13,7 @@ die() { echo "❌ $*" >&2; exit 1; }
 ok()  { echo "✅ $*"; }
 info(){ echo "ℹ️  $*"; }
 
-echo "=== Setup Kanna-X (Python 3.14 + VARs do Cat ou ambiente) ==="
+echo "=== Setup Kanna-X (ambiente local, independente) ==="
 
 # 1. venv -----------------------------------------------------------------
 if [[ ! -x "$PY" ]]; then
@@ -79,130 +76,20 @@ else
   ok "jq disponível em tools/bin/jq"
 fi
 
-# 5. ler VARs do Cat (ou do ambiente) ---------------------------------------
-CAT_PY="${CAT_PY:-$CAT_DIR/.venv/bin/python}"
-if [[ -x "$CAT_PY" && -f "$CAT_DIR/config.py" ]]; then
-  info "lendo VARs do Cat ($CAT_DIR/config.py) ..."
-  eval "$("$CAT_PY" - "$CAT_DIR" <<'EOF'
-import sys
-sys.path.insert(0, sys.argv[1])
-from config import Config
-def q(v): return "'" + str(v).replace("'", "'\\''") + "'"
-print(f"CAT_API_ID={Config.APP_ID}")
-print(f"CAT_API_HASH={q(Config.API_HASH)}")
-print(f"CAT_BOT_TOKEN={q(Config.TG_BOT_TOKEN)}")
-print(f"CAT_STRING_SESSION={q(Config.STRING_SESSION)}")
-print(f"CAT_CMD={q(Config.COMMAND_HAND_LER)}")
-print(f"CAT_SUDO_CMD={q(Config.SUDO_COMMAND_HAND_LER)}")
-print(f"CAT_DOWN={q(Config.TMP_DOWNLOAD_DIRECTORY)}")
-EOF
-  )" || die "falha ao ler config do Cat"
+# 5. config.env ------------------------------------------------------------
+# Nunca mexe num config.env existente: ele é só seu.
+if [[ -f "$ENV_FILE" ]]; then
+  ok "config.env já existe (mantido intacto)"
 else
-  info "Cat não encontrado em $CAT_DIR; usando variáveis de ambiente ..."
-  CAT_API_ID="${CAT_API_ID:-${API_ID:-}}"
-  CAT_API_HASH="${CAT_API_HASH:-${API_HASH:-}}"
-  CAT_BOT_TOKEN="${CAT_BOT_TOKEN:-${BOT_TOKEN:-}}"
-  CAT_STRING_SESSION="${CAT_STRING_SESSION:-${HU_STRING_SESSION:-}}"
-  CAT_CMD="${CAT_CMD:-${CMD_TRIGGER:-.}}"
-  CAT_SUDO_CMD="${CAT_SUDO_CMD:-${SUDO_TRIGGER:-!}}"
-  CAT_DOWN="${CAT_DOWN:-${DOWN_PATH:-downloads/}}"
+  [[ -f "$DIR/config.env.sample" ]] || die "config.env.sample não encontrado"
+  cp "$DIR/config.env.sample" "$ENV_FILE"
+  sed -i '/^_____REMOVE_____THIS_____LINE_____=/d' "$ENV_FILE"
+  chmod 600 "$ENV_FILE"
+  ok "config.env criado a partir de config.env.sample"
 fi
-
-[[ -n "${CAT_API_ID:-}" ]] || die "API_ID ausente (defina CAT_DIR ou API_ID)"
-[[ -n "${CAT_API_HASH:-}" ]] || die "API_HASH ausente (defina CAT_DIR ou API_HASH)"
-
-# 6. descobrir OWNER_ID + grupo de log -------------------------------------
-DETECTED_OWNER="${OWNER_ID:-}"
-DETECTED_LOG="${LOG_CHANNEL_ID:-}"
-if [[ -f "$ENV_FILE" ]]; then
-  DETECTED_OWNER="${DETECTED_OWNER:-$(grep -E '^OWNER_ID=' "$ENV_FILE" | head -1 | cut -d= -f2- | tr -d '"')}"
-  DETECTED_LOG="${DETECTED_LOG:-$(grep -E '^LOG_CHANNEL_ID=' "$ENV_FILE" | head -1 | cut -d= -f2- | tr -d '"')}"
-fi
-if [[ -x "$CAT_PY" && -f "$CAT_DIR/config.py" ]]; then
-  info "conectando com a sessão do Cat para descobrir OWNER_ID ..."
-  eval "$("$CAT_PY" - "$CAT_DIR" <<'EOF'
-import sys, sqlite3
-sys.path.insert(0, sys.argv[1])
-from config import Config
-try:
-    from telethon.sync import TelegramClient
-    from telethon.sessions import StringSession
-    c = TelegramClient(StringSession(Config.STRING_SESSION), Config.APP_ID, Config.API_HASH)
-    c.start()
-    me = c.get_me()
-    print(f"DETECTED_OWNER={me.id}")
-    c.disconnect()
-except Exception:
-    print(f"DETECTED_OWNER=", file=sys.stderr)
-try:
-    con = sqlite3.connect(sys.argv[1] + "/catuserbot.db")
-    cur = con.cursor()
-    cur.execute("SELECT value FROM globals WHERE key='PRIVATE_GROUP_BOT_API_ID'")
-    row = cur.fetchone()
-    if row: print(f"DETECTED_LOG={row[0]}")
-except Exception:
-    pass
-EOF
-  )" 2>/dev/null || true
-fi
-[[ -n "$DETECTED_OWNER" ]] || die "OWNER_ID não detectado; defina OWNER_ID no ambiente ou em config.env"
-[[ -n "$DETECTED_LOG" ]] || die "LOG_CHANNEL_ID não detectado; defina LOG_CHANNEL_ID no ambiente ou em config.env"
-ok "OWNER_ID=$DETECTED_OWNER  LOG_GROUP=$DETECTED_LOG"
-
-# 7. gerar config.env (preserva HU_STRING_SESSION/DATABASE_URL existentes) ---
-OLD_HU=""; OLD_DB=""
-if [[ -f "$ENV_FILE" ]]; then
-  OLD_HU="$(grep -E '^HU_STRING_SESSION=' "$ENV_FILE" | cut -d= -f2- | tr -d '"')"
-  OLD_DB="$(grep -E '^DATABASE_URL=' "$ENV_FILE" | cut -d= -f2- | tr -d '"')"
-  cp "$ENV_FILE" "$ENV_FILE.bak"
-  info "config.env existente salvo em config.env.bak"
-fi
-
-cat > "$ENV_FILE" <<EOF
-# config.env — Kanna-X (gerado por setup-kanna.sh a partir das VARs do CatUserbot)
-# API_ID / API_HASH / BOT_TOKEN reaproveitados do Cat.
-# ATENÇÃO:
-#  - HU_STRING_SESSION é Pyrogram e NÃO pode ser a STRING_SESSION do Cat
-#    (Telethon). Gere com:  ./run-kanna.sh genstr
-#  - DATABASE_URL precisa ser MongoDB (o Cat usa sqlite, não serve).
-#    Crie grátis em https://cloud.mongodb.com/ e cole abaixo.
-
-API_ID="${CAT_API_ID}"
-API_HASH="${CAT_API_HASH}"
-
-DATABASE_URL="${OLD_DB}"
-
-LOG_CHANNEL_ID="${DETECTED_LOG}"
-
-HU_STRING_SESSION="${OLD_HU}"
-
-BOT_TOKEN="${CAT_BOT_TOKEN}"
-OWNER_ID="${DETECTED_OWNER}"
-
-LOAD_UNOFFICIAL_PLUGINS=true
-CUSTOM_PLUGINS_REPO=false
-WORKERS=""
-DOWN_PATH="downloads/"
-PREFERRED_LANGUAGE="pt"
-CMD_TRIGGER="${CAT_CMD}"
-SUDO_TRIGGER="${CAT_SUDO_CMD}"
-UPSTREAM_REPO="https://github.com/fnixdev/Kanna-X"
-FINISHED_PROGRESS_STR='█'
-UNFINISHED_PROGRESS_STR='░'
-EOF
-chmod 600 "$ENV_FILE"
-ok "config.env gerado (a partir das VARs do Cat)"
 
 echo
 echo "=== Próximos passos ==="
-if [[ -z "$OLD_HU" ]]; then
-  echo "1) Gere a sessão Pyrogram:  ./run-kanna.sh genstr   (use o MESMO api_id/api_hash)"
-else
-  echo "1) HU_STRING_SESSION já preenchida ✔"
-fi
-if [[ -z "$OLD_DB" ]]; then
-  echo "2) Crie um MongoDB grátis em https://cloud.mongodb.com/ e cole a URL em config.env (DATABASE_URL)"
-else
-  echo "2) DATABASE_URL já preenchida ✔"
-fi
-echo "3) Inicie:  ./run-kanna.sh start"
+echo "1) Edite config.env com SUAS credenciais (my.telegram.org, botfather, MongoDB)."
+echo "2) Gere a sessão Pyrogram com os mesmos API_ID/API_HASH: ./run-kanna.sh genstr"
+echo "3) Inicie: ./run-kanna.sh start"

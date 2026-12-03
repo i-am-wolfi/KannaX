@@ -1,5 +1,5 @@
 #!/bin/bash
-# run-kanna.sh — roda o Kanna-X de forma fácil (Python 3.14 + VARs do Cat)
+# run-kanna.sh — roda o Kanna-X de forma fácil (Python 3.14 + config.env próprio)
 # Uso: ./run-kanna.sh {start|stop|restart|status|logs|console|genstr|setup}
 # Rode ./setup-kanna.sh primeiro (uma vez).
 
@@ -126,8 +126,8 @@ case "${1:-}" in
   setup)   exec "$DIR/setup-kanna.sh" ;;
   *)
     echo "Uso: $0 {start|stop|restart|status|logs [N]|console|genstr|setup}"
-    echo "  setup   - (re)executa o setup: venv + deps + config.env do Cat"
-    echo "  genstr  - gera HU_STRING_SESSION (Pyrogram) — use o api_id/hash do Cat"
+    echo "  setup   - (re)executa o setup: venv + deps + config.env (se faltar)"
+    echo "  genstr  - gera HU_STRING_SESSION (Pyrogram) — use seu api_id/hash"
     echo "  start   - inicia em segundo plano (log: logs/kannax.log)"
     echo "  stop    - para o bot"
     echo "  restart - reinicia"
