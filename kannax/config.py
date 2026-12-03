@@ -118,21 +118,18 @@ class Config:
     ALIVE_MEDIA_TYPE = None
 
 def get_version() -> str:
-    """obter versão do KannaX"""
+    """obter versão do KannaX (suffixo conta commits desde a última tag v*)"""
     ver = f"{versions.__major__}.{versions.__minor__}.{versions.__micro__}"
     if Config.HEROKU_ENV:
         if not hasattr(Config, "HBOT_VERSION"):
             setattr(Config, "HBOT_VERSION", hbot_version(ver))
         return Config.HBOT_VERSION
     try:
-        if "/fnixdev/Kanna-X" in Config.UPSTREAM_REPO.lower():
-            diff = list(_REPO.iter_commits(f"v{ver}..HEAD"))
-            if diff:
-                ver = f"{ver}|VULCAN.{len(diff)}"
-        else:
-            diff = list(_REPO.iter_commits(f"{Config.UPSTREAM_REMOTE}/master..HEAD"))
-            if diff:
-                ver = f"{ver}|fork-[X].{len(diff)}"
+        tags = [t for t in _REPO.tags if t.name.startswith("v")]
+        ref = max(tags, key=lambda t: t.commit.committed_datetime).name if tags else None
+        diff = list(_REPO.iter_commits(f"{ref}..HEAD")) if ref else []
+        if diff:
+            ver = f"{ver}|VULCAN.{len(diff)}"
         branch = f"@{_REPO.active_branch.name}"
     except Exception as err:
         _LOG.error(err)

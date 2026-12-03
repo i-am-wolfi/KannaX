@@ -1,5 +1,4 @@
 import asyncio
-from os import system
 from time import time
 
 from git import Repo
@@ -14,16 +13,74 @@ CHANNEL = kannax.getCLogger(__name__)
 FROZEN = get_collection("FROZEN")
 
 
+def _update_remote(repo: Repo) -> str:
+    """O origin é o repo do próprio bot; upstream é só o projeto de origem."""
+    names = [r.name for r in repo.remotes]
+    if "origin" in names:
+        return "origin"
+    wanted = Config.UPSTREAM_REPO.rstrip("/").removesuffix(".git").lower()
+    for remote in repo.remotes:
+        url = remote.url.rstrip("/").removesuffix(".git").lower()
+        if wanted and (wanted in url or url in wanted):
+            return remote.name
+    if Config.UPSTREAM_REMOTE in names:
+        return Config.UPSTREAM_REMOTE
+    return names[0] if names else "origin"
+
+
+def _version_tag(repo: Repo):
+    tags = [t for t in repo.tags if t.name.startswith("v")]
+    return max(tags, key=lambda t: t.commit.committed_datetime).name if tags else None
+
+
+def _pending_commits(repo: Repo, branch: str):
+    """Devolve (commits, url, no_remote).
+
+    Commits vindos do remote têm prioridade; se não houver, usa os commits
+    locais desde a última tag de versão (cada commit conta como atualização).
+    """
+    remote = _update_remote(repo)
+    repo.remote(remote).fetch(branch)
+    url = repo.remote(remote).url.rstrip("/").removesuffix(".git")
+    remote_commits = list(repo.iter_commits(f"HEAD..{remote}/{branch}"))
+    if remote_commits:
+        return remote_commits, url, True
+    tag = _version_tag(repo)
+    local_commits = list(repo.iter_commits(f"{tag}..HEAD")) if tag else []
+    return local_commits, url, False
+
+
+def _changelog(commits: list, url: str) -> str:
+    return "\n\n".join(
+        f"**#{n}** : [{c.summary}]({url}/commit/{c.hexsha}) 🧙🏻‍♂️ __{c.author}__"
+        for n, c in enumerate(commits, 1)
+    )
+
+
 async def _init():
-    start = kannax.uptime
-    if start == "0h, 0m, 1s":
-        await CHANNEL.log("Bot iniciado...")
+    """Avisa no boot, sem atualizar: a decisão de aplicar é do usuário."""
+    try:
+        repo = await asyncio.to_thread(Repo)
+        commits, url, no_remote = await asyncio.to_thread(
+            _pending_commits, repo, repo.active_branch.name
+        )
+    except Exception as err:
+        LOG.warning("Não foi possível verificar atualizações no boot: %s", err)
+        return
+    if not commits:
+        return
+    origin = "no remote" if no_remote else "desde a última versão"
+    await CHANNEL.log(
+        f"**Atualização disponível ({origin}):** {len(commits)} novo(s) commit(s).\n"
+        f"Use `{Config.CMD_TRIGGER}update -pull` para aplicar quando quiser.\n\n"
+        f"{_changelog(commits, url)}"
+    )
 
 
 @kannax.on_cmd(
     "update",
     about={
-        "header": "Verifica se há atualizações",
+        "header": "Verifica atualizações por commit (não por versão)",
         "flags": {
             "-pull": "pull updates",
             "-branch": "Padrão é -master",
@@ -31,8 +88,8 @@ async def _init():
             "-prp": "Faz pull das atts do Xtra Plugins",
         },
         "usage": (
-            "{tr}update : verificar atualizações do branch padrão\n"
-            "{tr}update -[branch_name] : verifique as atualizações de qualquer branch\n"
+            "{tr}update : compara commits com o remote do bot\n"
+            "{tr}update -[branch_name] : verifica qualquer branch\n"
             "use -pull para atualizar\n"
         ),
         "examples": "{tr}update -pull",
@@ -41,7 +98,7 @@ async def _init():
     allow_channels=False,
 )
 async def check_update(message: Message):
-    """check or do updates"""
+    """check or do updates, always comparing commits"""
     await message.edit("`Verificando atualizações, por favor aguarde....`")
     if Config.HEROKU_ENV:
         await message.edit(
@@ -53,9 +110,8 @@ async def check_update(message: Message):
     pull_from_repo = False
     push_to_heroku = False
     branch = "master"
-    u_repo = Config.UPSTREAM_REPO
-    u_repo = u_repo.replace("/", " ")
-    git_u_n = u_repo.split()[2]
+    parts = Config.UPSTREAM_REPO.replace("/", " ").split()
+    git_u_n = parts[2] if len(parts) > 2 else ""
     if "pull" in flags:
         pull_from_repo = True
         flags.remove("pull")
@@ -65,55 +121,59 @@ async def check_update(message: Message):
             return
         # push_to_heroku = True
         # flags.remove("push")
-    if "pr" in flags:
-        branch = "master"
+    if "pr" in flags or "prp" in flags:
         out = _get_updates_pr(git_u_n, branch)
-    if "prp" in flags:
-        await message.edit("`Atualizando o os Plugins...`", log=__name__)
-        await runcmd("bash run")
-        asyncio.get_event_loop().create_task(kannax.restart())
+        if "prp" in flags:
+            await message.edit("`Atualizando os Plugins...`", log=__name__)
+            await runcmd("bash run")
+            asyncio.get_event_loop().create_task(kannax.restart())
+            return
+        await message.edit_or_send_as_file(
+            out or "**Plugins Xtra atualizados.**", disable_web_page_preview=True
+        )
+        return
     if len(flags) == 1:
         branch = flags[0]
-    repo = Repo()
-    if branch not in repo.branches:
-        await message.err(f"invalid branch name : {branch}")
-        return
     try:
-        out = _get_updates(repo, branch)
+        repo = await asyncio.to_thread(Repo)
+        commits, url, no_remote = await asyncio.to_thread(
+            _pending_commits, repo, branch
+        )
     except GitCommandError as g_e:
-        if "128" in str(g_e):
-            system(
-                f"git fetch {Config.UPSTREAM_REMOTE} {branch} && git checkout -f {branch}"
-            )
-            out = _get_updates(repo, branch)
-        else:
-            await message.err(g_e, del_in=5)
-            return
+        await message.err(f"`{branch}`: {g_e}", del_in=5)
+        return
+    out = _changelog(commits, url)
     if not (pull_from_repo or push_to_heroku):
         if out:
+            origin = "no remote" if no_remote else "desde a última versão"
             change_log = (
-                f"**Novas atualizações encontradas para KannaX\nDigite `{Config.CMD_TRIGGER}update -pull` para atualizar\n\n✨ ALTERAÇÕES**\n\n"
+                f"**{len(commits)} novo(s) commit(s) ({origin}).\n"
+                f"Digite `{Config.CMD_TRIGGER}update -pull` para atualizar\n\n✨ ALTERAÇÕES**\n\n"
             )
             await message.edit_or_send_as_file(
                 change_log + out, disable_web_page_preview=True
             )
         else:
-            await message.edit(f"**Seu KannaX ja esta atualizado**", del_in=5)
+            await message.edit("**Seu KannaX ja esta atualizado**", del_in=5)
         return
     if pull_from_repo:
-        if out:
-            await message.edit(f"`Novas atualizações encontradas para KannaX, Atualizando...`")
-            await _pull_from_repo(repo, branch)
-            await CHANNEL.log(
-                f"**Atualização concluida.\n\n✨ ALTERAÇÕES**\n\n{out}"
+        if no_remote and commits:
+            await message.edit(
+                f"**{len(commits)} commit(s) desde a última versão já estão no código local.**\n"
+                f"`Nada para puxar do remote;` use `{Config.CMD_TRIGGER}restart` se precisar recarregar."
             )
+            return
+        if out:
+            await message.edit("`Novas atualizações encontradas para KannaX, Atualizando...`")
+            await _pull_from_repo(repo, branch)
+            await CHANNEL.log(f"**Atualização concluida.\n\n✨ ALTERAÇÕES**\n\n{out}")
             if not push_to_heroku:
                 await message.edit(
-                    "**KannaX foi atualizado!**\n"
-                    "`Reiniciando... Aguarde um pouco!`",
+                    "**KannaX foi atualizado!**\n`Reiniciando... Aguarde um pouco!`"
                 )
                 asyncio.get_event_loop().create_task(kannax.restart(True))
-        elif push_to_heroku:
+            return
+        if push_to_heroku:
             await _pull_from_repo(repo, branch)
         else:
             active = repo.active_branch.name
@@ -132,32 +192,32 @@ async def check_update(message: Message):
 
 
 def _get_updates(repo: Repo, branch: str) -> str:
-    repo.remote(Config.UPSTREAM_REMOTE).fetch(branch)
-    upst = Config.UPSTREAM_REPO.rstrip("/")
-    out = ""
-    upst = Config.UPSTREAM_REPO.rstrip("/")
-    for i in repo.iter_commits(f"HEAD..{Config.UPSTREAM_REMOTE}/{branch}"):
-        out += f"**#{i.count()}** : [{i.summary}]({upst}/commit/{i}) 🧙🏻‍♂️ __{i.author}__\n\n"
-    return out
+    commits, url, _ = _pending_commits(repo, branch)
+    return _changelog(commits, url)
 
 
 def _get_updates_pr(git_u_n: str, branch: str) -> str:
     pr_up = f"https://github.com/{git_u_n}/KannaX-Plugins"
-    repo = Repo()
-    repo.remote(pr_up).fetch(branch)
-    upst = pr_up.rstrip("/")
-    out = ""
-    upst = pr_up.rstrip("/")
-    for i in repo.iter_commits(f"HEAD..{pr_up}/{branch}"):
-        out += f"**#{i.count()}** : [{i.summary}]({upst}/commit/{i}) 🧙🏻‍♂️ __{i.author}__\n\n"
-    return out
+    try:
+        repo = Repo()
+        repo.git.fetch(pr_up, branch)
+        commits = list(repo.iter_commits("FETCH_HEAD", max_count=15))
+    except Exception as err:
+        LOG.warning("Falha ao verificar plugins Xtra: %s", err)
+        return ""
+    return _changelog(commits, pr_up)
+
+
+def _reset_to_remote(repo: Repo, branch: str) -> None:
+    remote = _update_remote(repo)
+    ref = f"{remote}/{branch}"
+    repo.git.checkout("-f", "-B", branch, ref)
+    repo.git.reset("--hard", ref)
 
 
 async def _pull_from_repo(repo: Repo, branch: str) -> None:
     await FROZEN.drop()
-    repo.git.checkout(branch, force=True)
-    repo.git.reset("--hard", branch)
-    repo.remote(Config.UPSTREAM_REMOTE).pull(branch, force=True)
+    await asyncio.to_thread(_reset_to_remote, repo, branch)
     await asyncio.sleep(1)
 
 
