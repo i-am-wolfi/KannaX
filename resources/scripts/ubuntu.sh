@@ -16,7 +16,9 @@ if [ ! -n "`which sudo`" ]; then
 fi
 
 sudo apt-get update -y
-sudo apt-get install tree wget2 p7zip-full jq ffmpeg wget git neofetch mediainfo -y
+# fastfetch: Debian 13+/Ubuntu 25.04+; em versões antigas use o PPA
+# ppa:zhangsongcui3371/fastfetch ou o .deb dos releases do GitHub.
+sudo apt-get install tree wget2 p7zip-full jq ffmpeg wget git fastfetch mediainfo -y
 sudo wget https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
 sudo apt install ./google-chrome-stable_current_amd64.deb -y
 sudo rm google-chrome-stable_current_amd64.deb

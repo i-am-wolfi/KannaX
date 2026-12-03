@@ -2,6 +2,7 @@
 # All rights reserved.
 
 
+from html import escape
 from io import BytesIO
 
 from PIL import Image, ImageDraw, ImageFont
@@ -10,40 +11,52 @@ from requests import get
 from kannax import Message, kannax
 from kannax.utils import runcmd
 
+FASTFETCH_CMD = (
+    "fastfetch -c neofetch --logo none --structure-disabled colors --pipe true"
+)
+
 
 @kannax.on_cmd(
-    "neofetch",
+    "fastfetch",
     about={
-        "header": "Neofetch é uma ferramenta de informação do sistema de linha de comando",
+        "header": "Fastfetch é uma ferramenta de informação do sistema de linha de comando",
         "description": "exibe informações sobre seu sistema operacional, software e hardware de uma forma estética e visualmente agradável.",
-        "usage": " {tr}neofetch",
+        "usage": " {tr}fastfetch",
         "flags": {"-img": "Para obter como imagem"},
-        "examples": ["{tr}neofetch", "{tr}neofetch -img"],
+        "examples": ["{tr}fastfetch", "{tr}fastfetch -img"],
     },
 )
-async def neofetch_(message: Message):
+async def fastfetch_(message: Message):
     await message.edit("Obtendo informações do sistema ...")
     reply = message.reply_to_message
     reply_id = reply.message_id if reply else None
+    stdout, stderr, returncode, _ = await runcmd(FASTFETCH_CMD)
+    if returncode != 0 or not stdout:
+        await message.edit(
+            "<code>fastfetch não encontrado ou falhou. "
+            "Instale com: apt install fastfetch / pacman -S fastfetch</code>\n"
+            f"<code>{escape(stderr.strip() or 'unknown error')}</code>",
+            parse_mode="html",
+        )
+        return
     if "-img" in message.flags:
         await message.delete()
         await message.client.send_photo(
-            message.chat.id, await neo_image(), reply_to_message_id=reply_id
+            message.chat.id, await fastfetch_image(stdout), reply_to_message_id=reply_id
         )
     else:
         await message.edit(
-            "<code>{}</code>".format((await runcmd("neofetch --stdout"))[0]),
+            "<code>{}</code>".format(escape(stdout)),
             parse_mode="html",
         )
 
 
-async def neo_image():
-    neofetch = (await runcmd("neofetch --stdout"))[0]
+async def fastfetch_image(fastfetch):
     font_color = (255, 42, 38)  # Red
     white = (255, 255, 255)
-    if "Debian" in neofetch:
+    if "Debian" in fastfetch:
         base_pic = "https://telegra.ph/file/1f62cbef3fe8e24afc6f7.jpg"
-    elif "Kali" in neofetch:
+    elif "Kali" in fastfetch:
         base_pic = "https://i.imgur.com/iBJxExq.jpg"
         font_color = (87, 157, 255)  # Blue
     else:
@@ -56,7 +69,7 @@ async def neo_image():
     font = ImageFont.truetype(BytesIO(get(font_url).content), 14)
     x = 0
     y = 0
-    for u_text in neofetch.splitlines():
+    for u_text in fastfetch.splitlines():
         if ":" in u_text:
             ms = u_text.split(":", 1)
             drawing.text(
@@ -74,7 +87,9 @@ async def neo_image():
         x += 20
         y += 13
     new_pic = BytesIO()
-    photo = photo.resize(photo.size, Image.ANTIALIAS)
+    # Image.ANTIALIAS foi removido no Pillow >= 10.
+    resample = getattr(Image, "Resampling", Image).LANCZOS
+    photo = photo.resize(photo.size, resample)
     photo.save(new_pic, format="JPEG")
-    new_pic.name = "NeoFetch.jpg"
+    new_pic.name = "FastFetch.jpg"
     return new_pic

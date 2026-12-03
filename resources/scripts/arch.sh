@@ -33,7 +33,7 @@ fi
 
 cmd="sudo pacman -Sy"
 
-packages="tree wget p7zip jq ffmpeg wget chromium neofetch python-pymongo python-pip git screen python"
+packages="tree wget p7zip jq ffmpeg wget chromium fastfetch python-pymongo python-pip git screen python"
 
 echo "[★] - Verificando os pacotes requiridos:"
 

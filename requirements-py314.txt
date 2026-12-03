@@ -75,3 +75,9 @@ gtts>=2.4.0
 justwatch>=0.5.1
 flag>=0.1.0
 glitch_this>=1.0.3
+
+# --- Binário de sistema (não é pacote PyPI) ---
+# fastfetch (usado por kannax/plugins/tools/fastfetch.py):
+#   Arch: pacman -S fastfetch
+#   Debian 13+/Ubuntu 25.04+: apt install fastfetch
+#   Debian 12 (bookworm): apt install -t bookworm-backports fastfetch

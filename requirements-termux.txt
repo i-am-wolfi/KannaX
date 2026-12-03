@@ -62,3 +62,6 @@ colour>=0.1.5
 gtts>=2.4.0
 flag>=0.1.0
 glitch_this>=1.0.3
+
+# --- Binário de sistema (não é pacote PyPI) ---
+# fastfetch (usado por kannax/plugins/tools/fastfetch.py): pkg install fastfetch

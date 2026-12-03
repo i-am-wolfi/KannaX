@@ -38,10 +38,15 @@ RUN apt -qq update && apt -qq install -y --no-install-recommends \
     apt-transport-https \
     build-essential coreutils jq pv \
     ffmpeg mediainfo \
-    neofetch \
     p7zip-full \
     libfreetype6-dev libjpeg-dev libpng-dev libgif-dev libwebp-dev && \
     rm -rf /var/lib/apt/lists /var/cache/apt/archives /tmp/*
+
+# fastfetch não está nos repos do Debian buster: instala o .deb oficial (latest).
+RUN FF_TAG=$(curl -fsSL https://api.github.com/repos/fastfetch-cli/fastfetch/releases/latest | jq -r .tag_name) && \
+    wget -qO /tmp/fastfetch.deb "https://github.com/fastfetch-cli/fastfetch/releases/download/${FF_TAG}/fastfetch-linux-amd64.deb" && \
+    (dpkg -i /tmp/fastfetch.deb || apt -fqqy install) && \
+    rm -f /tmp/fastfetch.deb
 
 COPY requirements.txt .
 
