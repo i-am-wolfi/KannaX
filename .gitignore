@@ -140,6 +140,11 @@ celerybeat.pid
 .profile.d/
 vendor/
 config.env
+config.env.bak*
+config.env.save
+*.pid
+/tools/bin/
+/download
 .vscode/
 .idea/
 *.session
