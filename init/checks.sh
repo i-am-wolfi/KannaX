@@ -165,6 +165,9 @@ _setupPlugins() {
         path=$(tr "[:upper:]" "[:lower:]" <<< $1)
         rm -rf kannax/plugins/$path/
         mv $tmp/plugins/ kannax/plugins/$path/
+        # Plugins que vieram com o repo mas hoje apontam para serviços mortos.
+        rm -f kannax/plugins/$path/zippyshare.py
+        rm -f kannax/plugins/$path/__pycache__/zippyshare*.pyc
         cp -r $tmp/resources/. resources/
         rm -rf $tmp/
         touch "$marker"
