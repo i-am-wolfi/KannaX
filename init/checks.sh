@@ -165,9 +165,11 @@ _setupPlugins() {
         path=$(tr "[:upper:]" "[:lower:]" <<< $1)
         rm -rf kannax/plugins/$path/
         mv $tmp/plugins/ kannax/plugins/$path/
-        # Plugins que vieram com o repo mas hoje apontam para serviços mortos.
+        # Plugins do repo externo substituídos por versões locais ou mortos.
         rm -f kannax/plugins/$path/zippyshare.py
         rm -f kannax/plugins/$path/__pycache__/zippyshare*.pyc
+        rm -f kannax/plugins/$path/webupload.py
+        rm -f kannax/plugins/$path/__pycache__/webupload*.pyc
         cp -r $tmp/resources/. resources/
         rm -rf $tmp/
         touch "$marker"
@@ -180,9 +182,11 @@ _setupPlugins() {
 }
 
 _checkUnoffPlugins() {
-    # Removido mesmo quando o cache do Xtra evita o re-clone.
+    # Removidos mesmo quando o cache do Xtra evita o re-clone.
     rm -f kannax/plugins/xtra/zippyshare.py
     rm -f kannax/plugins/xtra/__pycache__/zippyshare*.pyc
+    rm -f kannax/plugins/xtra/webupload.py
+    rm -f kannax/plugins/xtra/__pycache__/webupload*.pyc
     _setupPlugins Xtra true $LOAD_UNOFFICIAL_PLUGINS https://github.com/fnixdev/KannaX-Plugins.git
 }
 
