@@ -60,15 +60,14 @@ __{uploader}__
 
 
 @kannax.on_cmd("ytdl", about={'header': "Download from youtube",
-                              'options': {'-a': 'select the audio u-id',
-                                          '-v': 'select the video u-id',
-                                          '-m': 'extract the mp3 in 320kbps',
+                              'options': {'-v': 'video mp4 (opcionalmente com u-id)',
+                                          '-a': 'select the audio u-id',
+                                          '-m': 'mp3 320kbps (padrão)',
                                           '-t': 'upload to telegram (default, kept for compat)'},
-                              'examples': ['{tr}ytdl link (720p mp4, sends to telegram)',
-                                           '{tr}ytdl -a12 -v120 link',
-                                           '{tr}ytdl -m link will upload the mp3',
-                                           '{tr}ytdl -m -d link will upload '
-                                           'the mp3 as a document']}, del_pre=True)
+                              'examples': ['{tr}ytdl link (mp3 320kbps, padrão)',
+                                           '{tr}ytdl -v link (720p mp4)',
+                                           '{tr}ytdl -v120 link (u-id específico)',
+                                           '{tr}ytdl -a12 -v120 link']}, del_pre=True)
 async def ytDown(message: Message):
     """ download from a link """
     edited = False
@@ -100,28 +99,22 @@ async def ytDown(message: Message):
             kannax.loop.create_task(message.edit(out))
 
     await message.edit("Hold on \u23f3 ..")
-    if bool(message.flags):
-        desiredFormat1 = str(message.flags.get('a', ''))
-        desiredFormat2 = str(message.flags.get('v', ''))
-        if 'm' in message.flags:
-            retcode = await _mp3Dl([message.filtered_input_str], __progress, startTime)
-        elif all(k in message.flags for k in ("a", "v")):
-            # 1st format must contain the video
-            desiredFormat = '+'.join([desiredFormat2, desiredFormat1])
-            retcode = await _tubeDl(
-                [message.filtered_input_str], __progress, startTime, desiredFormat)
-        elif 'a' in message.flags:
-            desiredFormat = desiredFormat1
-            retcode = await _tubeDl(
-                [message.filtered_input_str], __progress, startTime, desiredFormat)
-        elif 'v' in message.flags:
-            desiredFormat = desiredFormat2 + '+bestaudio'
-            retcode = await _tubeDl(
-                [message.filtered_input_str], __progress, startTime, desiredFormat)
-        else:
-            retcode = await _tubeDl([message.filtered_input_str], __progress, startTime)
+    audio_choice = str(message.flags.get('a', ''))
+    video_choice = str(message.flags.get('v', ''))
+    url = [message.filtered_input_str]
+    if 'a' in message.flags and 'v' in message.flags and audio_choice and video_choice:
+        # 1st format must contain the video
+        retcode = await _tubeDl(
+            url, __progress, startTime, '+'.join([video_choice, audio_choice]))
+    elif 'a' in message.flags and audio_choice:
+        retcode = await _tubeDl(url, __progress, startTime, audio_choice)
+    elif 'v' in message.flags:
+        # -v sozinho = melhor mp4 até 720p; -v120 = u-id específico
+        fmt = (video_choice + '+bestaudio') if video_choice else None
+        retcode = await _tubeDl(url, __progress, startTime, fmt)
     else:
-        retcode = await _tubeDl([message.filtered_input_str], __progress, startTime)
+        # padrão: mp3 320kbps (antes era mp4)
+        retcode = await _mp3Dl(url, __progress, startTime)
     if retcode == 0:
         _fpath = ''
         for _path in glob.glob(os.path.join(Config.DOWN_PATH, str(startTime), '*')):
