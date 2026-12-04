@@ -24,7 +24,7 @@ async def weather_get(message: Message):
         return await message.err("`Especifique uma cidade.\n.Ex: .w Brasilia`", del_in=5)
     if len(location) > 1:
         headers = {"user-agent": "httpie"}
-        url = f"https://wttr.in/{location}?mnTC0&lang=pt-br"
+        url = f"https://wttr.in/{location}?mnT0&lang=pt-br"
         try:
             async with aiohttp.ClientSession(headers=headers) as session:
                 async with session.get(url) as resp:
