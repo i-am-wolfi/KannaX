@@ -80,7 +80,8 @@ def _check_updates(repo: Repo, branch: str):
     if not remote_sha or remote_sha == installed:
         return [], url, False
     status, commits = _api_commits(url, installed, remote_sha)
-    if status == "ahead":
+    # Na API do GitHub, "behind" = o remoto está atrás do commit instalado.
+    if status == "behind":
         return [], url, False
     if not commits:
         commits = [
