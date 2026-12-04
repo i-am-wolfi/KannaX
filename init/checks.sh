@@ -180,6 +180,9 @@ _setupPlugins() {
 }
 
 _checkUnoffPlugins() {
+    # Removido mesmo quando o cache do Xtra evita o re-clone.
+    rm -f kannax/plugins/xtra/zippyshare.py
+    rm -f kannax/plugins/xtra/__pycache__/zippyshare*.pyc
     _setupPlugins Xtra true $LOAD_UNOFFICIAL_PLUGINS https://github.com/fnixdev/KannaX-Plugins.git
 }
 
