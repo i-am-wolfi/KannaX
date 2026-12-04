@@ -1,8 +1,10 @@
 import asyncio
+import re
 from time import time
 
 from git import Repo
 from git.exc import GitCommandError
+from requests import get
 
 from kannax import Config, Message, get_collection, pool, kannax
 from kannax.utils import runcmd
@@ -11,6 +13,9 @@ LOG = kannax.getLogger(__name__)
 CHANNEL = kannax.getCLogger(__name__)
 
 FROZEN = get_collection("FROZEN")
+
+MAX_COMMITS = 15
+_CHECK_CACHE = {}
 
 
 def _update_remote(repo: Repo) -> str:
@@ -28,50 +33,91 @@ def _update_remote(repo: Repo) -> str:
     return names[0] if names else "origin"
 
 
-def _version_tag(repo: Repo):
-    tags = [t for t in repo.tags if t.name.startswith("v")]
-    return max(tags, key=lambda t: t.commit.committed_datetime).name if tags else None
+def _repo_slug(url: str):
+    match = re.search(r"github\.com[:/]([^/]+)/([^/.]+)", url)
+    return f"{match.group(1)}/{match.group(2)}" if match else None
 
 
-def _pending_commits(repo: Repo, branch: str):
-    """Devolve (commits, url, no_remote).
+def _api_commits(url: str, installed: str, remote_sha: str):
+    """Pega só o diff entre o commit instalado e o remoto, sem baixar objetos."""
+    key = (installed, remote_sha)
+    if key in _CHECK_CACHE:
+        return _CHECK_CACHE[key]
+    result = ("unknown", [])
+    slug = _repo_slug(url)
+    if slug:
+        try:
+            resp = get(
+                f"https://api.github.com/repos/{slug}/compare/{installed}...{remote_sha}",
+                headers={"Accept": "application/vnd.github+json"},
+                timeout=12,
+            )
+            if resp.status_code == 200:
+                data = resp.json()
+                commits = [
+                    {
+                        "sha": c["sha"][:8],
+                        "summary": c["commit"]["message"].splitlines()[0],
+                        "author": c["commit"]["author"]["name"],
+                        "url": c["html_url"],
+                    }
+                    for c in data.get("commits", [])
+                ]
+                result = (data.get("status"), commits)
+        except Exception as err:
+            LOG.warning("Falha ao consultar commits no GitHub: %s", err)
+    _CHECK_CACHE[key] = result
+    return result
 
-    Commits vindos do remote têm prioridade; se não houver, usa os commits
-    locais desde a última tag de versão (cada commit conta como atualização).
-    """
+
+def _check_updates(repo: Repo, branch: str):
+    """(commits, url, no_remote) via ls-remote + API — sem git fetch no boot."""
     remote = _update_remote(repo)
-    repo.remote(remote).fetch(branch)
     url = repo.remote(remote).url.rstrip("/").removesuffix(".git")
-    remote_commits = list(repo.iter_commits(f"HEAD..{remote}/{branch}"))
-    if remote_commits:
-        return remote_commits, url, True
-    tag = _version_tag(repo)
-    local_commits = list(repo.iter_commits(f"{tag}..HEAD")) if tag else []
-    return local_commits, url, False
+    installed = repo.head.commit.hexsha
+    line = repo.git.ls_remote("--heads", url, f"refs/heads/{branch}")
+    remote_sha = line.split()[0] if line else None
+    if not remote_sha or remote_sha == installed:
+        return [], url, False
+    status, commits = _api_commits(url, installed, remote_sha)
+    if status == "ahead":
+        return [], url, False
+    if not commits:
+        commits = [
+            {
+                "sha": remote_sha[:8],
+                "summary": "novo commit no remote",
+                "author": "?",
+                "url": f"{url}/commit/{remote_sha}",
+            }
+        ]
+    return commits, url, True
 
 
 def _changelog(commits: list, url: str) -> str:
-    return "\n\n".join(
-        f"**#{n}** : [{c.summary}]({url}/commit/{c.hexsha}) 🧙🏻‍♂️ __{c.author}__"
-        for n, c in enumerate(commits, 1)
-    )
+    lines = [
+        f"**#{n}** : [{c['summary']}]({c['url']}) 🧙🏻‍♂️ __{c['author']}__"
+        for n, c in enumerate(commits[:MAX_COMMITS], 1)
+    ]
+    if len(commits) > MAX_COMMITS:
+        lines.append(f"`… e mais {len(commits) - MAX_COMMITS} commits.`")
+    return "\n\n".join(lines)
 
 
 async def _init():
-    """Avisa no boot, sem atualizar: a decisão de aplicar é do usuário."""
+    """Avisa no boot sem baixar nada e sem atualizar sozinho."""
     try:
         repo = await asyncio.to_thread(Repo)
-        commits, url, no_remote = await asyncio.to_thread(
-            _pending_commits, repo, repo.active_branch.name
+        commits, url, _ = await asyncio.to_thread(
+            _check_updates, repo, repo.active_branch.name
         )
     except Exception as err:
         LOG.warning("Não foi possível verificar atualizações no boot: %s", err)
         return
     if not commits:
         return
-    origin = "no remote" if no_remote else "desde a última versão"
     await CHANNEL.log(
-        f"**Atualização disponível ({origin}):** {len(commits)} novo(s) commit(s).\n"
+        f"**Atualização disponível:** {len(commits)} novo(s) commit(s) desde a versão instalada.\n"
         f"Use `{Config.CMD_TRIGGER}update -pull` para aplicar quando quiser.\n\n"
         f"{_changelog(commits, url)}"
     )
@@ -136,18 +182,15 @@ async def check_update(message: Message):
         branch = flags[0]
     try:
         repo = await asyncio.to_thread(Repo)
-        commits, url, no_remote = await asyncio.to_thread(
-            _pending_commits, repo, branch
-        )
+        commits, url, _ = await asyncio.to_thread(_check_updates, repo, branch)
     except GitCommandError as g_e:
         await message.err(f"`{branch}`: {g_e}", del_in=5)
         return
     out = _changelog(commits, url)
     if not (pull_from_repo or push_to_heroku):
         if out:
-            origin = "no remote" if no_remote else "desde a última versão"
             change_log = (
-                f"**{len(commits)} novo(s) commit(s) ({origin}).\n"
+                f"**{len(commits)} novo(s) commit(s) desde a versão instalada.\n"
                 f"Digite `{Config.CMD_TRIGGER}update -pull` para atualizar\n\n✨ ALTERAÇÕES**\n\n"
             )
             await message.edit_or_send_as_file(
@@ -157,12 +200,6 @@ async def check_update(message: Message):
             await message.edit("**Seu KannaX ja esta atualizado**", del_in=5)
         return
     if pull_from_repo:
-        if no_remote and commits:
-            await message.edit(
-                f"**{len(commits)} commit(s) desde a última versão já estão no código local.**\n"
-                f"`Nada para puxar do remote;` use `{Config.CMD_TRIGGER}restart` se precisar recarregar."
-            )
-            return
         if out:
             await message.edit("`Novas atualizações encontradas para KannaX, Atualizando...`")
             await _pull_from_repo(repo, branch)
@@ -192,7 +229,7 @@ async def check_update(message: Message):
 
 
 def _get_updates(repo: Repo, branch: str) -> str:
-    commits, url, _ = _pending_commits(repo, branch)
+    commits, url, _ = _check_updates(repo, branch)
     return _changelog(commits, url)
 
 
@@ -201,7 +238,15 @@ def _get_updates_pr(git_u_n: str, branch: str) -> str:
     try:
         repo = Repo()
         repo.git.fetch(pr_up, branch)
-        commits = list(repo.iter_commits("FETCH_HEAD", max_count=15))
+        commits = [
+            {
+                "sha": c.hexsha[:8],
+                "summary": c.summary,
+                "author": str(c.author),
+                "url": f"{pr_up}/commit/{c.hexsha}",
+            }
+            for c in repo.iter_commits("FETCH_HEAD", max_count=MAX_COMMITS)
+        ]
     except Exception as err:
         LOG.warning("Falha ao verificar plugins Xtra: %s", err)
         return ""
@@ -210,6 +255,7 @@ def _get_updates_pr(git_u_n: str, branch: str) -> str:
 
 def _reset_to_remote(repo: Repo, branch: str) -> None:
     remote = _update_remote(repo)
+    repo.remote(remote).fetch(branch)
     ref = f"{remote}/{branch}"
     repo.git.checkout("-f", "-B", branch, ref)
     repo.git.reset("--hard", ref)
