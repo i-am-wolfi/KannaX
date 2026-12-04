@@ -1,147 +1,126 @@
 # Copyright (C) 2020 by UsergeTeam@Github, < https://github.com/UsergeTeam >.
 #
-# Editado por fnixdev
+# Editado por fnixdev — sem chave de API (Open-Meteo).
 
-import json
 from datetime import datetime
 
 import aiohttp
-from pytz import country_names as c_n
-from pytz import country_timezones as c_tz
-from pytz import timezone as tz
 
 from kannax import Config, Message, kannax
 
 CHANNEL = kannax.getCLogger(__name__)
 
+_WEATHER_CODES = {
+    0: "Céu limpo",
+    1: "Predominantemente limpo",
+    2: "Parcialmente nublado",
+    3: "Nublado",
+    45: "Neblina",
+    48: "Neblina com geada",
+    51: "Garoa leve",
+    53: "Garoa",
+    55: "Garoa intensa",
+    56: "Garoa congelante leve",
+    57: "Garoa congelante intensa",
+    61: "Chuva leve",
+    63: "Chuva",
+    65: "Chuva forte",
+    66: "Chuva congelante leve",
+    67: "Chuva congelante forte",
+    71: "Neve leve",
+    73: "Neve",
+    75: "Neve forte",
+    77: "Grãos de neve",
+    80: "Pancadas de chuva leves",
+    81: "Pancadas de chuva",
+    82: "Pancadas de chuva fortes",
+    85: "Pancadas de neve leves",
+    86: "Pancadas de neve fortes",
+    95: "Tempestade",
+    96: "Tempestade com granizo leve",
+    99: "Tempestade com granizo forte",
+}
 
-async def get_tz(con):
-    """Get time zone of the given country
-    Credits: @aragon12 and @zakaryan2004
-    """
-    for c_code in c_n:
-        if con == c_n[c_code]:
-            return tz(c_tz[c_code][0])
-    try:
-        if c_n[con]:
-            return tz(c_tz[con][0])
-    except KeyError:
-        return
+
+def _direction(deg: int) -> str:
+    dirs = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+    return dirs[int((deg + 22.5) % 360 // 45)]
+
+
+def _hour(iso: str) -> str:
+    return datetime.fromisoformat(iso).strftime("%H:%M")
 
 
 @kannax.on_cmd(
     "weather",
     about={
         "header": "use this to get weather details",
-        "description": "get weather info for any city",
+        "description": "get weather info for any city (no API key needed)",
         "examples": ["{tr}weather (default city)", "{tr}weather colombo (city name)"],
     },
 )
 async def weather_get(message: Message):
-    """
-    this function can get weather info
-    """
-    OWM_API = Config.OPEN_WEATHER_MAP
-    if not OWM_API:
-        await message.edit(
-            "<code>Oops!!get the API from</code> "
-            "<a href='https://openweathermap.org'>HERE</a> "
-            "<code>& add it to Heroku config vars</code> (<code>OPEN_WEATHER_MAP</code>)",
-            disable_web_page_preview=True,
-            parse_mode="html",
-            del_in=0,
-        )
+    """weather info from Open-Meteo, sem chave de API."""
+    city = (message.input_str or Config.WEATHER_DEFCITY or "").strip()
+    if not city:
+        await message.edit("`Informe uma cidade ou defina WEATHER_DEFCITY.`", del_in=5)
         return
-
-    APPID = OWM_API
-
-    if not message.input_str:
-        CITY = Config.WEATHER_DEFCITY
-        if not CITY:
-            await message.edit(
-                "`Please specify a city or set one as default!`", del_in=0
-            )
-            return
-    else:
-        CITY = message.input_str
-
-    timezone_countries = {
-        timezone: country
-        for country, timezones in c_tz.items()
-        for timezone in timezones
-    }
-
-    if "," in CITY:
-        newcity = CITY.split(",")
-        if len(newcity[1]) == 2:
-            CITY = newcity[0].strip() + "," + newcity[1].strip()
-        else:
-            country = await get_tz((newcity[1].strip()).title())
-            try:
-                countrycode = timezone_countries[f"{country}"]
-            except KeyError:
-                await message.edit("`Invalid country.`", del_in=0)
+    await message.edit(f"`Buscando o clima de {city}...`")
+    try:
+        async with aiohttp.ClientSession() as ses:
+            async with ses.get(
+                "https://geocoding-api.open-meteo.com/v1/search",
+                params={
+                    "name": city.split(",")[0].strip(),
+                    "count": 1,
+                    "language": "pt",
+                    "format": "json",
+                },
+                timeout=aiohttp.ClientTimeout(total=15),
+            ) as res:
+                places = (await res.json()).get("results") or []
+            if not places:
+                await message.edit(f"`Cidade não encontrada: {city}.`", del_in=5)
                 return
-            CITY = newcity[0].strip() + "," + countrycode.strip()
-
-    url = f"https://api.openweathermap.org/data/2.5/weather?q={CITY}&appid={APPID}"
-    async with aiohttp.ClientSession() as ses:
-        async with ses.get(url) as res:
-            req_status = res.status
-            res_text = await res.text()
-    result = json.loads(res_text)
-
-    if req_status != 200:
-        await message.edit(r"`Invalid country.. ¯\_(ツ)_/¯`", del_in=0)
+            place = places[0]
+            async with ses.get(
+                "https://api.open-meteo.com/v1/forecast",
+                params={
+                    "latitude": place["latitude"],
+                    "longitude": place["longitude"],
+                    "current": (
+                        "temperature_2m,relative_humidity_2m,apparent_temperature,"
+                        "weather_code,wind_speed_10m,wind_direction_10m"
+                    ),
+                    "daily": "sunrise,sunset",
+                    "timezone": "auto",
+                    "forecast_days": 1,
+                },
+                timeout=aiohttp.ClientTimeout(total=15),
+            ) as res:
+                data = await res.json()
+    except Exception as err:
+        await message.err(text=err, del_in=5)
         return
 
-    cityname = result["name"]
-    curtemp = result["main"]["temp"]
-    humidity = result["main"]["humidity"]
-    min_temp = result["main"]["temp_min"]
-    max_temp = result["main"]["temp_max"]
-    desc = result["weather"][0]
-    desc = desc["main"]
-    country = result["sys"]["country"]
-    sunrise = result["sys"]["sunrise"]
-    sunset = result["sys"]["sunset"]
-    wind = result["wind"]["speed"]
-    winddir = result["wind"]["deg"]
-
-    ctimezone = tz(c_tz[country][0])
-    time = datetime.now(ctimezone).strftime("%A, %I:%M %p")
-    fullc_n = c_n[f"{country}"]
-    # dirs = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
-    #        "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]
-    dirs = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
-
-    div = 360 / len(dirs)
-    funmath = int((winddir + (div / 2)) / div)
-    findir = dirs[funmath % len(dirs)]
-    kmph = str(wind * 3.6).split(".")
-    mph = str(wind * 2.237).split(".")
-
-    def fahrenheit(f):
-        temp = str(((f - 273.15) * 9 / 5 + 32)).split(".")
-        return temp[0]
-
-    def celsius(c):
-        temp = str((c - 273.15)).split(".")
-        return temp[0]
-
-    def sun(unix):
-        return datetime.fromtimestamp(unix, tz=ctimezone).strftime("%I:%M %p")
-
-    await message.edit(
-        f"**Temperature:** `{celsius(curtemp)}°C | {fahrenheit(curtemp)}°F`\n"
-        + f"**Min. Temp.:** `{celsius(min_temp)}°C | {fahrenheit(min_temp)}°F`\n"
-        + f"**Max. Temp.:** `{celsius(max_temp)}°C | {fahrenheit(max_temp)}°F`\n"
-        + f"**Humidity:** `{humidity}%`\n"
-        + f"**Wind:** `{kmph[0]} kmh | {mph[0]} mph, {findir}`\n"
-        + f"**Sunrise:** `{sun(sunrise)}`\n"
-        + f"**Sunset:** `{sun(sunset)}`\n\n\n"
-        + f"**{desc}**\n"
-        + f"`{cityname}, {fullc_n}`\n"
-        + f"`{time}`"
+    cur = data["current"]
+    daily = data["daily"]
+    temp = cur["temperature_2m"]
+    feels = cur["apparent_temperature"]
+    wind = cur["wind_speed_10m"]
+    desc = _WEATHER_CODES.get(
+        cur["weather_code"], f"Código {cur['weather_code']}"
     )
-    await CHANNEL.log(f"check `{CITY}` weather results")
+    await message.edit(
+        f"**Clima — {place['name']}, {place['country']}**\n"
+        f"🌡️ `{temp:.0f}°C | {temp * 9 / 5 + 32:.0f}°F` "
+        f"(sensação `{feels:.0f}°C`)\n"
+        f"💧 Umidade: `{cur['relative_humidity_2m']}%`\n"
+        f"💨 Vento: `{wind:.0f} km/h | {wind / 1.609344:.0f} mph, "
+        f"{_direction(cur['wind_direction_10m'])}`\n"
+        f"🌅 Nascer: `{_hour(daily['sunrise'][0])}` · "
+        f"🌇 Pôr: `{_hour(daily['sunset'][0])}`\n"
+        f"☁️ **{desc}**\n"
+        f"`{_hour(cur['time'])} · {place['timezone']}`"
+    )
+    await CHANNEL.log(f"check `{city}` weather results")

@@ -54,7 +54,6 @@ class Config:
     SPAM_WATCH_API = os.environ.get("SPAM_WATCH_API")
     CURRENCY_API = os.environ.get("CURRENCY_API")
     OCR_SPACE_API_KEY = os.environ.get("OCR_SPACE_API_KEY")
-    OPEN_WEATHER_MAP = os.environ.get("OPEN_WEATHER_MAP")
     REMOVE_BG_API_KEY = os.environ.get("REMOVE_BG_API_KEY")
     WEATHER_DEFCITY = os.environ.get("WEATHER_DEFCITY")
     TZ_NUMBER = os.environ.get("TZ_NUMBER", 1)
