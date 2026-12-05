@@ -53,7 +53,7 @@ gitClone() {
 }
 
 remoteIsExist() {
-    git remote | grep -q -- "$1"
+    grep -q $1 < <(git remote)
 }
 
 addHeroku() {
@@ -74,8 +74,8 @@ fetchUpstream() {
 
 fetchBranches() {
     local r_bs l_bs
-    r_bs=$(git ls-remote --heads $UPSTREAM_REMOTE | grep -oP '(?<=refs/heads/)\w+')
-    l_bs=$(git branch | grep -oP '\w+')
+    r_bs=$(grep -oP '(?<=refs/heads/)\w+' < <(git ls-remote --heads $UPSTREAM_REMOTE))
+    l_bs=$(grep -oP '\w+' < <(git branch))
     for r_b in $r_bs; do
         [[ $l_bs =~ $r_b ]] || git branch $r_b $UPSTREAM_REMOTE/$r_b &> /dev/null
     done
