@@ -144,6 +144,13 @@ _checkUpstreamRepo() {
     updateBuffer
 }
 
+# Troca o upload do telegra.ph (quebrado) pelo host público versionado.
+_patch_xtra() {
+    local f="kannax/plugins/$1/ph_comment.py"
+    [[ -f "$f" ]] || return 0
+    sed -i 's/from html_telegraph_poster.upload_images import upload_image/from kannax.utils.image_upload import upload_image/' "$f"
+}
+
 _setupPlugins() {
     local link path tmp
     if test $(grep -P '^'$2'$' <<< $3); then
@@ -170,6 +177,7 @@ _setupPlugins() {
         rm -f kannax/plugins/$path/__pycache__/zippyshare*.pyc
         rm -f kannax/plugins/$path/webupload.py
         rm -f kannax/plugins/$path/__pycache__/webupload*.pyc
+        _patch_xtra "$path"
         cp -r $tmp/resources/. resources/
         rm -rf $tmp/
         touch "$marker"
@@ -187,6 +195,7 @@ _checkUnoffPlugins() {
     rm -f kannax/plugins/xtra/__pycache__/zippyshare*.pyc
     rm -f kannax/plugins/xtra/webupload.py
     rm -f kannax/plugins/xtra/__pycache__/webupload*.pyc
+    _patch_xtra xtra
     _setupPlugins Xtra true $LOAD_UNOFFICIAL_PLUGINS https://github.com/fnixdev/KannaX-Plugins.git
 }
 
