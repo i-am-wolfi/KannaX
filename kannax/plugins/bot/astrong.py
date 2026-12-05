@@ -1,34 +1,38 @@
-# alwaysstrong zips (latest, Zygisk implementation)
+# alwaysstrong zips (latest release via GitLab)
 
 """manda os links do AlwaysStrong mais recente. Ex: ,astrong"""
 
-import re
+import asyncio
 
 import requests
 
 from kannax import Message, kannax
 
-_UA = {"User-Agent": "Mozilla/5.0"}
-_TAG_RE = re.compile(r"/evoker0/AlwaysStrong/releases/tag/([^\"']+)")
+_UA = {"User-Agent": "Mozilla/5.0 (compatible; KannaX)"}
+_API = "https://gitlab.com/api/v4/projects/Evokerr%2FAlwaysStrong/releases"
+_PAGE = "https://gitlab.com/Evokerr/AlwaysStrong/-/releases"
 
 
 def _latest():
-    page = requests.get("https://github.com/evoker0/AlwaysStrong/releases", headers=_UA, timeout=60)
-    page.raise_for_status()
-    tags = list(dict.fromkeys(_TAG_RE.findall(page.text)))
-    if not tags:
+    resp = requests.get(_API, params={"per_page": 1}, headers=_UA, timeout=60)
+    resp.raise_for_status()
+    data = resp.json()
+    if not data:
         raise RuntimeError("nenhuma release encontrada")
-    tag = tags[0]
-    assets = requests.get(
-        f"https://github.com/evoker0/AlwaysStrong/releases/expanded_assets/{tag}",
-        headers={"Accept": "text/html", **_UA},
-        timeout=60,
-    )
-    assets.raise_for_status()
-    zips = []
-    for href in sorted(set(re.findall(r'href="([^"]+)"', assets.text))):
-        if href.endswith(".zip"):
-            zips.append(href if href.startswith("http") else f"https://github.com{href}")
+    release = data[0]
+    tag = release["tag_name"]
+    assets = release.get("assets", {})
+    zips = [
+        link["url"]
+        for link in assets.get("links", [])
+        if link.get("url", "").lower().endswith(".zip")
+    ]
+    if not zips:
+        zips = [
+            src["url"]
+            for src in assets.get("sources", [])
+            if src.get("format") == "zip" and src.get("url")
+        ]
     if not zips:
         raise RuntimeError(f"sem ZIP na release {tag}")
     return tag, zips
@@ -38,7 +42,7 @@ def _latest():
     "astrong",
     about={
         "header": "AlwaysStrong mais recente",
-        "description": "Manda os links dos ZIPs do AlwaysStrong oficial.",
+        "description": "Manda os links dos ZIPs do AlwaysStrong oficial (GitLab).",
         "usage": "{tr}astrong",
     },
 )
@@ -46,11 +50,11 @@ async def astrong_(message: Message):
     """latest alwaysstrong zips"""
     await message.edit("`Buscando AlwaysStrong...`")
     try:
-        tag, zips = _latest()
+        tag, zips = await asyncio.to_thread(_latest)
     except Exception as e:
         await message.edit(f"`Falha buscando AlwaysStrong: {e}`", del_in=10)
         return
-    lines = [f"💪 **AlwaysStrong `{tag}`**", ""]
+    lines = [f"💪 **AlwaysStrong `{tag}`**", f"📄 [Release]({_PAGE})", ""]
     for z in zips:
         name = z.rsplit("/", 1)[1]
         lines.append(f"⬇️ [{name}]({z})")
