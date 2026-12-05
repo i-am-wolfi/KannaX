@@ -56,6 +56,11 @@ youtube-search-python==1.4.2
 git+https://github.com/Joeclinton1/google-images-download@patch-1
 feedparser>=6.0.2
 
+# Dependências de plugins que faltavam (nekos, google_img, anilist)
+anekos>=2.0.0
+humanize>=4.9.0
+tracemoepy>=4.1
+
 # --- Binário de sistema (não é pacote PyPI) ---
 # fastfetch (usado por kannax/plugins/tools/fastfetch.py):
 #   Debian 13+/Ubuntu 25.04+: apt install fastfetch

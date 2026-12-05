@@ -11,9 +11,7 @@
 # - git+https://github.com/fnixdev/sqlalchemy -> sqlalchemy oficial
 # - git+https://github.com/ytdl-org/youtube-dl -> yt-dlp (com shim de
 #   compatibilidade youtube_dl/ criado pelo setup-kanna.sh)
-# - REMOVIDOS (repos mortos, plugins afetados ficam desativados com aviso):
-#     Async-nekos.life-wrapper (fun/nekos.py), google-images-download
-#     (misc/google_img.py)
+# - anekos/google-images-download voltaram via PyPI (os repos antigos morreram)
 # - pyrogram mantido em 1.4.16 (código do Kanna-X foi escrito para essa API)
 #   + shim asyncio para Python 3.10+ (tools/py314/sitecustomize.py)
 
@@ -75,6 +73,12 @@ gtts>=2.4.0
 justwatch>=0.5.1
 flag>=0.1.0
 glitch_this>=1.0.3
+
+# Dependências de plugins que faltavam (nekos, google_img, anilist)
+anekos>=2.0.0
+google_images_download>=3.0.1
+humanize>=4.9.0
+tracemoepy>=4.1
 
 # --- Binário de sistema (não é pacote PyPI) ---
 # fastfetch (usado por kannax/plugins/tools/fastfetch.py):
