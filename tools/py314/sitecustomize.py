@@ -56,3 +56,18 @@ try:
     del _n
 except ImportError:
     pass
+
+# html_telegraph_poster.upload_images.upload_image hoje falha ("Error while
+# uploading the image"). Redireciona para o helper versionado, mesmo que um
+# plugin Xtra ainda traga o import antigo.
+try:
+    import html_telegraph_poster.upload_images as _htp_upload
+
+    def _kx_upload_image(path):
+        from kannax.utils.image_upload import upload_image
+
+        return upload_image(path)
+
+    _htp_upload.upload_image = _kx_upload_image
+except Exception:
+    pass
