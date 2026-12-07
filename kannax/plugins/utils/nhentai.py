@@ -4,7 +4,7 @@ Conteúdo adulto: o comando devolve apenas texto e links, nunca envia
 imagens automaticamente.
 """
 
-from aiohttp import ClientSession
+from aiohttp import ClientResponseError, ClientSession
 
 from kannax import Message, kannax
 
@@ -91,6 +91,15 @@ async def nhentai_(message: Message):
                         f"· ❤️{item.get('num_favorites') or 0}"
                     )
                 out = "\n".join(lines)
+    except ClientResponseError as err:
+        if err.status == 404:
+            await message.edit(
+                "`Galeria não encontrada (removida do nhentai ou ID inválido).`",
+                del_in=8,
+            )
+        else:
+            await message.err(f"`Falha no nhentai: {err}`", del_in=10)
+        return
     except Exception as err:
         await message.err(f"`Falha no nhentai: {err}`", del_in=10)
         return
