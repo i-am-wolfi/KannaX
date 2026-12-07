@@ -1,17 +1,17 @@
-# keybox xml mais recente do canal @iamxiety
+# keybox xml mais recente do canal @keyboxstrong
 
 """puxa a keybox.xml mais recente. Ex: ,keybox"""
 
 from kannax import Message, kannax
 
-CHANNEL = "iamxiety"
+CHANNEL = "keyboxstrong"
 
 
 @kannax.on_cmd(
     "keybox",
     about={
         "header": "Keybox mais recente",
-        "description": "Encaminha a keybox.xml mais recente do canal @iamxiety.",
+        "description": "Encaminha a keybox.xml mais recente do canal @keyboxstrong.",
         "usage": "{tr}keybox",
     },
 )
