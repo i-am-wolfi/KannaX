@@ -57,6 +57,7 @@ _CATEGORY = {
     "bot": "🔹",
     "custom": "🔹",
     "kawaii": "🔹",
+    "rooting": "🛠️",
 }
 # Database
 SAVED_SETTINGS = get_collection("CONFIGS")
