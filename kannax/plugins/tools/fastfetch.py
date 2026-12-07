@@ -11,8 +11,11 @@ from requests import get
 from kannax import Message, kannax
 from kannax.utils import runcmd
 
-FASTFETCH_CMD = (
-    "fastfetch -c neofetch --logo none --structure-disabled colors --pipe true"
+# --structure-disabled não existe em versões mais antigas do fastfetch;
+# tentamos primeiro o preset neofetch e depois o comando mínimo compatível.
+FASTFETCH_CMDS = (
+    "fastfetch -c neofetch --logo none --pipe true",
+    "fastfetch --logo none --pipe true",
 )
 
 
@@ -30,7 +33,11 @@ async def fastfetch_(message: Message):
     await message.edit("Obtendo informações do sistema ...")
     reply = message.reply_to_message
     reply_id = reply.message_id if reply else None
-    stdout, stderr, returncode, _ = await runcmd(FASTFETCH_CMD)
+    stdout, stderr, returncode, _ = "", "", 1, 0
+    for cmd in FASTFETCH_CMDS:
+        stdout, stderr, returncode, _ = await runcmd(cmd)
+        if returncode == 0 and stdout:
+            break
     if returncode != 0 or not stdout:
         await message.edit(
             "<code>fastfetch não encontrado ou falhou. "
