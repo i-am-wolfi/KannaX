@@ -70,12 +70,13 @@ class Command(Filter):
                     and m.from_user.id in Config.SUDO_USERS
                     and cmd in Config.ALLOWED_COMMANDS
                 )
-                if not owner and not allowed and m.from_user.id in Config.SUDO_USERS:
+                if not owner and not allowed and m.chat and m.chat.type != "private":
                     reason = (
                         f"sudo ignorado: user=`{m.from_user.id}` cmd=`{cmd}` "
                         f"enabled={Config.SUDO_ENABLED} "
+                        f"sudo={m.from_user.id in Config.SUDO_USERS} "
                         f"allowlist={cmd in Config.ALLOWED_COMMANDS} "
-                        f"chat={m.chat.type if m.chat else '?'}"
+                        f"chat={m.chat.type}"
                     )
                     _LOG.info(reason)
                     try:
