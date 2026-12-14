@@ -419,10 +419,11 @@ async def clone_(message: Message):
             'first_name': me.first_name or '',
             'last_name': me.last_name or '',
             'bio': mychat.description or ''})
+        # Telegram limita o "about"/bio a 70 caracteres.
         await kannax.update_profile(
             first_name=user.first_name or '',
             last_name=user.last_name or '',
-            bio=chat.bio or '')
+            bio=(chat.bio or '')[:70])
         if not user.photo:
             await message.edit(
                 "`User not have profile photo, Cloned Name and bio...`", del_in=5)
