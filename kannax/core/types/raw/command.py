@@ -71,11 +71,18 @@ class Command(Filter):
                     and cmd in Config.ALLOWED_COMMANDS
                 )
                 if not owner and not allowed and m.from_user.id in Config.SUDO_USERS:
-                    _LOG.info(
-                        "sudo ign %s: cmd=%s enabled=%s allowed=%s",
-                        m.from_user.id, cmd, Config.SUDO_ENABLED,
-                        cmd in Config.ALLOWED_COMMANDS,
+                    reason = (
+                        f"sudo ignorado: user=`{m.from_user.id}` cmd=`{cmd}` "
+                        f"enabled={Config.SUDO_ENABLED} "
+                        f"allowlist={cmd in Config.ALLOWED_COMMANDS} "
+                        f"chat={m.chat.type if m.chat else '?'}"
                     )
+                    _LOG.info(reason)
+                    try:
+                        from kannax import kannax as _kx  # import tardio (evita ciclo)
+                        _kx.loop.create_task(_kx.getCLogger(__name__).log(reason))
+                    except Exception:
+                        pass
                 return owner or allowed
 
             incoming_flt = filters.create(incoming_flt)
