@@ -299,8 +299,16 @@ class RawDecorator(RawClient):
                             cond = cond and await _both_have_perm(flt, r_c, r_m)
                         if cond:
                             if sudo_user:
-                                # sudo deve ser respondido pelo perfil, não pelo bot
-                                if isinstance(r_c, _client.KannaXBot):
+                                # Só um dos clients responde: bot se estiver no
+                                # mesmo grupo, senão o perfil do usuário.
+                                bot_present = await _bot_is_present(r_c, r_m)
+                                is_bot = isinstance(r_c, _client.KannaXBot)
+                                _LOG.info(
+                                    _LOG_STR,
+                                    f"sudo client: {'bot' if is_bot else 'user'} "
+                                    f"bot_present={bot_present} chat={r_m.chat.id}",
+                                )
+                                if is_bot != bot_present:
                                     return
                             elif Config.USE_USER_FOR_CLIENT_CHECKS:
                                 if isinstance(r_c, _client.KannaXBot):
