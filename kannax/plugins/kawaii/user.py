@@ -398,7 +398,7 @@ async def clone_(message: Message):
             return
         mychat = await kannax.get_chat(me.id)
         USER_DATA['bio'] = mychat.bio or ''
-        await kannax.update_profile(bio=chat.description or '')
+        await kannax.update_profile(bio=(chat.bio or '')[:70])
         await message.edit("```Bio is Successfully Cloned ...```", del_in=3)
     elif '-pp' in message.flags:
         if os.path.exists(PHOTO):
@@ -418,7 +418,7 @@ async def clone_(message: Message):
         USER_DATA.update({
             'first_name': me.first_name or '',
             'last_name': me.last_name or '',
-            'bio': mychat.description or ''})
+            'bio': mychat.bio or ''})
         # Telegram limita o "about"/bio a 70 caracteres.
         await kannax.update_profile(
             first_name=user.first_name or '',
