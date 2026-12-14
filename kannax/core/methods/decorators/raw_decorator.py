@@ -287,8 +287,10 @@ class RawDecorator(RawClient):
                                 if isinstance(flt, types.raw.Command):
                                     await _raise("`required permisson [pin_messages]`")
                                 return
-                if RawClient.DUAL_MODE and (flt.check_client or (
-                        r_m.from_user and r_m.from_user.id in Config.SUDO_USERS)):
+                sudo_user = bool(
+                    r_m.from_user and r_m.from_user.id in Config.SUDO_USERS
+                )
+                if RawClient.DUAL_MODE and (flt.check_client or sudo_user):
                     cond = True
                     async with await _get_lock(str(flt)):
                         if flt.only_admins:
@@ -296,7 +298,11 @@ class RawDecorator(RawClient):
                         if flt.check_perm:
                             cond = cond and await _both_have_perm(flt, r_c, r_m)
                         if cond:
-                            if Config.USE_USER_FOR_CLIENT_CHECKS:
+                            if sudo_user:
+                                # sudo deve ser respondido pelo perfil, não pelo bot
+                                if isinstance(r_c, _client.KannaXBot):
+                                    return
+                            elif Config.USE_USER_FOR_CLIENT_CHECKS:
                                 if isinstance(r_c, _client.KannaXBot):
                                     return
                             elif await _bot_is_present(r_c, r_m) and isinstance(
