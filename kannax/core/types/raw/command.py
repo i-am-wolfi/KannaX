@@ -12,8 +12,10 @@ from typing import Union, Dict, List
 
 from pyrogram import filters
 
-from kannax import Config
+from kannax import Config, logging
 from .filter import Filter
+
+_LOG = logging.getLogger(__name__)
 from ... import client as _client  # pylint: disable=unused-import
 
 
@@ -55,18 +57,28 @@ class Command(Filter):
                 and (m.outgoing or (m.from_user and m.from_user.is_self))
                 and not (m.chat and m.chat.type == "channel" and m.edit_date)
                 and (m.text and m.text.startswith(trigger) if trigger else True))
-            incoming_flt = filters.create(
-                lambda _, __, m:
-                m.via_bot is None
-                and not m.outgoing
-                and trigger
-                and not m.scheduled
-                and not (m.forward_from or m.forward_sender_name)
-                and m.from_user and m.text
-                and ((m.from_user.id in Config.OWNER_ID)
-                     or (Config.SUDO_ENABLED and (m.from_user.id in Config.SUDO_USERS)
-                         and (cname.lstrip(trigger) in Config.ALLOWED_COMMANDS)))
-                and m.text.startswith(Config.SUDO_TRIGGER))
+            async def incoming_flt(_, __, m):
+                if (m.via_bot is not None or m.outgoing or not trigger
+                        or m.scheduled or (m.forward_from or m.forward_sender_name)
+                        or not (m.from_user and m.text)
+                        or not m.text.startswith(Config.SUDO_TRIGGER)):
+                    return False
+                owner = m.from_user.id in Config.OWNER_ID
+                cmd = cname.lstrip(trigger)
+                allowed = (
+                    Config.SUDO_ENABLED
+                    and m.from_user.id in Config.SUDO_USERS
+                    and cmd in Config.ALLOWED_COMMANDS
+                )
+                if not owner and not allowed and m.from_user.id in Config.SUDO_USERS:
+                    _LOG.info(
+                        "sudo ign %s: cmd=%s enabled=%s allowed=%s",
+                        m.from_user.id, cmd, Config.SUDO_ENABLED,
+                        cmd in Config.ALLOWED_COMMANDS,
+                    )
+                return owner or allowed
+
+            incoming_flt = filters.create(incoming_flt)
             filters_ = filters_ & (outgoing_flt | incoming_flt)
         return cls(_format_about(about), trigger, pattern, filters=filters_, name=cname, **kwargs)
 
